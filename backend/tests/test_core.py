@@ -201,19 +201,60 @@ def test_open_trade_reports_weakening():
             assert ot["warnings"]
 
 
-def test_reversal_in_loss_does_not_exit():
+def test_trade_stop_gap_fills_at_open():
     from app.analysis.history import simulate_trades
 
-    # BUY, then an immediate dip that is a "reversal" but stays above the stop: the trade must stay open.
-    closes = [100.0] * 80 + [100 + i * 0.6 for i in range(1, 12)] + [106.2, 105.4, 105.0, 104.8]
-    df = make_df(closes)
-    ind = ta.compute(df, intraday=False)
-    buy = pd.Series(False, index=df.index)
-    entry = 90
-    buy.iloc[entry] = True
-    no_sell = pd.Series(False, index=df.index)
-    trades, ot = simulate_trades(df, ind, buy, no_sell)
-    loss_reversals = [t for t in trades if t["reason"] in ("reversal", "opposite") and t["pnl_pct"] <= 0]
-    assert loss_reversals == []
-    old_trades, _ = simulate_trades(df, ind, buy, no_sell, profit_only_reversal=False, breakeven_at_atr=None)
-    assert len(old_trades) >= len(trades)
+    t0 = datetime(2025, 1, 1, tzinfo=IST)
+    rows = [(100, 101, 99, 100), (100, 101, 99, 100), (90, 91, 89, 90)]  # bar 2 gaps far below the stop
+    df = ta.to_frame([Candle(time=t0 + timedelta(days=i), open=o, high=h, low=l, close=c, volume=1) for i, (o, h, l, c) in enumerate(rows)])
+    ind = pd.DataFrame({"ema20": [99.0] * 3, "macd_hist": [1.0] * 3, "atr14": [2.0] * 3}, index=df.index)
+    buy = pd.Series([True, False, False], index=df.index)
+    trades, _ = simulate_trades(df, ind, buy, pd.Series(False, index=df.index))
+    assert trades[0]["reason"] == "stop" and trades[0]["exit_price"] == 90.0  # open, not the 97 stop
+
+
+def test_weekly_candle_completes_at_friday_close():
+    from datetime import datetime
+
+    from app.market_session import IST
+    from app.models import Candle
+    from app.providers.base import drop_incomplete
+
+    week = Candle(time=datetime(2026, 10, 5, tzinfo=IST), open=1, high=2, low=0.5, close=1.5, volume=10)  # Monday
+    thursday = datetime(2026, 10, 8, 15, 45, tzinfo=IST)
+    friday_close = datetime(2026, 10, 9, 15, 31, tzinfo=IST)
+    assert drop_incomplete([week], "1w", thursday) == []
+    assert drop_incomplete([week], "1w", friday_close) == [week]
+
+
+def test_session_buckets_align_to_the_open():
+    from datetime import datetime
+
+    from app.market_session import IST
+    from app.models import Candle
+    from app.providers.base import session_bucket
+
+    def at(h, m):
+        return Candle(time=datetime(2026, 10, 5, h, m, tzinfo=IST), open=1, high=1, low=1, close=1, volume=1)
+
+    b30, b3 = session_bucket(30), session_bucket(3)
+    assert b30(at(9, 15)).strftime("%H:%M") == "09:15"
+    assert b30(at(9, 44)).strftime("%H:%M") == "09:15"
+    assert b30(at(9, 45)).strftime("%H:%M") == "09:45"
+    assert b30(at(15, 29)).strftime("%H:%M") == "15:15"
+    assert b3(at(9, 17)).strftime("%H:%M") == "09:15"
+    assert b3(at(9, 18)).strftime("%H:%M") == "09:18"
+
+
+async def test_demo_serves_every_timeframe():
+    from app.models import is_intraday
+    from app.providers.base import TIMEFRAMES
+    from app.providers.demo import DemoProvider
+
+    p = DemoProvider()
+    inst = (await p.resolve_equities(["TCS"]))[0][0]
+    for tf in TIMEFRAMES:
+        bars = await p.candles(inst, tf)
+        assert len(bars) >= 60, tf
+        assert all(a.time < b.time for a, b in zip(bars, bars[1:])), tf
+    assert not is_intraday("1w") and not is_intraday("1d") and is_intraday("30m")

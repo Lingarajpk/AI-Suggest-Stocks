@@ -29,6 +29,22 @@ class Settings(BaseSettings):
     # Optional: a token generated elsewhere. Normally obtained via the OAuth login flow.
     upstox_access_token: SecretStr = SecretStr("")
     upstox_base_url: str = "https://api.upstox.com"
+    # Only someone with this key can (re)connect Upstox, so visitors can't replace the owner's token.
+    admin_key: SecretStr = SecretStr("")
+    # Optional: the owner's Upstox user ID (UCC). Tokens of any other Upstox account are refused.
+    upstox_owner_user_id: str = ""
+    # Ask Upstox for the day's token automatically (the owner approves it in the Upstox app);
+    # the token is delivered to /api/auth/upstox/notifier (set as the Notifier URL on the Upstox app).
+    upstox_auto_request: bool = False
+    upstox_auto_request_time: str = "08:45"  # IST, trading days
+    # Optional: this backend's public health URL, pinged during market hours so free hosting doesn't sleep.
+    keepalive_url: str = ""
+    # Web push (phone/desktop notifications). Keys are generated and stored automatically if blank.
+    vapid_public_key: str = ""
+    vapid_private_key: SecretStr = SecretStr("")
+    push_contact: str = "mailto:alerts@ai-stock.invalid"
+    # Train models at startup (turned off in tests).
+    warm_up: bool = True
     upstox_instruments_url: str = (
         "https://assets.upstox.com/market-quote/instruments/exchange/{exchange}.json.gz"
     )
@@ -45,18 +61,32 @@ class Settings(BaseSettings):
     alert_fast_move_pct: float = 1.0  # move within the window below
     alert_fast_window_minutes: int = 15
     alert_cooldown_minutes: int = 30
-    alert_signal_timeframe: Literal["15m", "1h", "1d"] = "15m"
+    alert_signal_timeframe: Literal["5m", "15m", "1h", "1d"] = "15m"
     # Optional: also send alerts to Telegram (create a bot with @BotFather).
     telegram_bot_token: SecretStr = SecretStr("")
     telegram_chat_id: str = ""
 
+    # Live news (Google News RSS), scored by the NVIDIA model with a keyword fallback.
+    news_enabled: bool = True
+    news_poll_minutes: float = 5.0
+    news_lookback_hours: int = 48
+    # Cap on how far news can move the technical up-probability, in percentage points.
+    news_max_shift_pts: float = 10.0
+
     # Optional. When empty an in-process TTL cache is used.
     redis_url: str = ""
+    # Size cap for the in-memory cache of candles and AI answers (Render's free plan has 512 MB in all).
+    memory_cache_mb: int = 50
+
+    # Site login. APP_USERS = "Name:pbkdf2_sha256.<iterations>.<salt>.<hash>,Name2:..." (python -m app.auth_users hash); empty = open site.
+    app_users: str = ""
+    session_secret: SecretStr = SecretStr("")
+    session_cookie_secure: bool = True
 
     frontend_origin: str = "http://localhost:3000"
     universe: str = DEFAULT_UNIVERSE
 
-    quote_poll_seconds: float = 5.0
+    quote_poll_seconds: float = 2.0
     # A quote whose last trade is older than this (during market hours) is labelled stale.
     stale_after_seconds: int = 180
 

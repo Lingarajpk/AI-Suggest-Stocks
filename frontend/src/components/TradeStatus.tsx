@@ -2,9 +2,10 @@
 
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Crosshair } from "lucide-react";
 import { TIMEFRAME_LABEL } from "@/lib/api";
-import { fmtPct, fmtPrice, fmtTime } from "@/lib/format";
+import { fmtPct, fmtTime } from "@/lib/format";
+import { usePx } from "@/lib/priceDigits";
 import type { Quote, SignalHistory, Timeframe } from "@/lib/types";
-import { Panel } from "./ui";
+import { EvidenceBadge, Panel } from "./ui";
 
 type Tone = "bull" | "bear" | "warn" | "muted";
 const BOX: Record<Tone, string> = {
@@ -28,20 +29,13 @@ function Message({ tone, icon, title, children }: { tone: Tone; icon: React.Reac
 
 /** Follows the latest BUY/SELL on this chart: holding, turning against it, or exited. */
 export function TradeStatus({ history, quote, timeframe }: { history: SignalHistory; quote: Quote | null; timeframe: Timeframe }) {
+  const fmtPrice = usePx();
   const ot = history.open_trade;
   const ex = history.latest_exit;
   const stats = history.trades;
 
-  const skipped = history.skipped_entry;
   let body: React.ReactNode;
-  if (skipped) {
-    body = (
-      <Message tone="muted" icon={<AlertTriangle className="size-4" />} title={`${skipped.side === "buy" ? "▲ BUY" : "▼ SELL"} signal skipped — NO TRADE`}>
-        <p>{fmtTime(skipped.time, true)}: {skipped.reasons.join("; ")}.</p>
-        <p className="text-faint">Not shown as an active trade because it fails the trade checks.</p>
-      </Message>
-    );
-  } else if (ot) {
+  if (ot) {
     const long = ot.side === "buy";
     const d = long ? 1 : -1;
     const live = quote && (quote.freshness === "polled" || quote.freshness === "demo") ? quote.last_price : null;
@@ -58,28 +52,13 @@ export function TradeStatus({ history, quote, timeframe }: { history: SignalHist
           {pnl >= 0 ? "+" : ""}
           {pnl.toFixed(2)}%
         </span>{" "}
-        · T1 ₹{fmtPrice(ot.target)}
-        {ot.target2 != null && <> · T2 ₹{fmtPrice(ot.target2)}</>} · Stop ₹{fmtPrice(ot.stop)}
-        {ot.breakeven && <span className="text-bull"> (moved to entry)</span>}
-      </p>
-    );
-    const beNote = ot.breakeven && (
-      <p className="text-bull">
-        🛡 Target 1 reached: half booked and stop moved to your entry price — the rest can no longer turn into a loss (except on a price gap).
+        · Target ₹{fmtPrice(ot.target)} · Stop ₹{fmtPrice(ot.stop)}
       </p>
     );
 
     if (stopHit) {
       body = (
-        <Message
-          tone={ot.breakeven ? "warn" : "bear"}
-          icon={<AlertTriangle className="size-4" />}
-          title={
-            ot.breakeven
-              ? `Back at entry — ${long ? "sell your BUY" : "buy back your SELL"} at break-even`
-              : `Stop-loss reached — ${long ? "sell your BUY" : "buy back your SELL"}`
-          }
-        >
+        <Message tone="bear" icon={<AlertTriangle className="size-4" />} title={`Stop-loss reached — ${long ? "sell your BUY" : "buy back your SELL"}`}>
           <p>{header}</p>
           {levels}
           <p className="text-faint">Live price check; the chart confirms when the candle closes.</p>
@@ -92,33 +71,17 @@ export function TradeStatus({ history, quote, timeframe }: { history: SignalHist
           {levels}
         </Message>
       );
-    } else if (ot.status === "weakening" && pnl > 0) {
+    } else if (ot.status === "weakening") {
       body = (
         <Message
           tone="warn"
           icon={long ? <ArrowDownRight className="size-4" /> : <ArrowUpRight className="size-4" />}
-          title={long ? "Going down after BUY — consider booking your profit" : "Going up after SELL — consider booking your profit"}
+          title={long ? "Going down after BUY — consider selling your buy" : "Going up after SELL — consider buying back your sell"}
         >
           <p>{header}</p>
           {levels}
           <p>Why: {ot.warnings.join(", ")}.</p>
-          {beNote}
-          <p className="text-faint">The trade exits if the confirmation score falls back to HOLD (below 45), or at the stop / target 2.</p>
-        </Message>
-      );
-    } else if (ot.status === "weakening") {
-      body = (
-        <Message
-          tone="bear"
-          icon={long ? <ArrowDownRight className="size-4" /> : <ArrowUpRight className="size-4" />}
-          title={long ? `Going down after BUY — still in loss, holding to stop ₹${fmtPrice(ot.stop)}` : `Going up after SELL — still in loss, holding to stop ₹${fmtPrice(ot.stop)}`}
-        >
-          <p>{header}</p>
-          {levels}
-          <p>Why: {ot.warnings.join(", ")}.</p>
-          <p className="text-faint">
-            Small dips right after entry no longer trigger an EXIT at a loss: the trade waits for profit, its target, or its stop-loss.
-          </p>
+          <p className="text-faint">Full EXIT is marked when price closes through EMA20 with MACD flipped, or the stop/target is hit.</p>
         </Message>
       );
     } else {
@@ -130,7 +93,6 @@ export function TradeStatus({ history, quote, timeframe }: { history: SignalHist
         >
           <p>{header}</p>
           {levels}
-          {beNote}
         </Message>
       );
     }
@@ -162,20 +124,67 @@ export function TradeStatus({ history, quote, timeframe }: { history: SignalHist
             const st = stats[side];
             return (
               <div key={side} className="rounded-md border border-line px-2 py-1.5">
-                <p className={`font-semibold ${side === "buy" ? "text-bull" : "text-bear"}`}>Past {side.toUpperCase()} trades</p>
+                <p className={`flex items-center justify-between gap-1 font-semibold ${side === "buy" ? "text-bull" : "text-bear"}`}>
+                  Past {side.toUpperCase()} trades <EvidenceBadge evidence={st.evidence} />
+                </p>
                 {st.count ? (
-                  <p className="tabular text-muted">
-                    {st.count} trades · {st.win_rate}% profitable · avg {fmtPct(st.avg_pnl_pct)}
-                  </p>
+                  <>
+                    <p className="tabular text-muted">
+                      {st.count} trades · {st.win_rate}% profitable · avg{" "}
+                      <span className={(st.avg_pnl_pct ?? 0) < 0 ? "text-bear" : "text-ink"}>{fmtPct(st.avg_pnl_pct)}</span> after costs
+                      {st.gross_avg_pnl_pct != null && <span className="text-faint"> ({fmtPct(st.gross_avg_pnl_pct)} before)</span>}
+                    </p>
+                    <p className="tabular text-faint">
+                      PF {st.profit_factor ?? "—"} · max DD {st.max_drawdown_pct != null ? `${st.max_drawdown_pct}%` : "—"} · Sharpe{" "}
+                      {st.sharpe ?? "—"}
+                      {st.avg_win_pct != null && st.avg_loss_pct != null && ` · win ${fmtPct(st.avg_win_pct)} / loss ${fmtPct(st.avg_loss_pct)}`}
+                    </p>
+                    {st.evidence?.win_rate_low != null && (
+                      <p className="tabular text-faint">
+                        True win rate likely {st.evidence.win_rate_low}–{st.evidence.win_rate_high}%
+                        {st.evidence.breakeven_win_rate != null && <> · break-even {st.evidence.breakeven_win_rate}%</>}
+                      </p>
+                    )}
+                    {st.avg_mfe_pct != null && st.avg_mae_pct != null && (
+                      <p className="tabular text-faint">
+                        While open: best {fmtPct(st.avg_mfe_pct)} / worst {fmtPct(st.avg_mae_pct)} on average
+                      </p>
+                    )}
+                    {st.decay && st.decay.status !== "holding" && (
+                      <p className={st.decay.status === "fading" ? "text-warn" : "text-bull"}>{st.decay.text}</p>
+                    )}
+                    <EquitySparkline points={st.equity} />
+                  </>
                 ) : (
                   <p className="text-faint">none</p>
                 )}
               </div>
             );
           })}
-          <p className="col-span-2 text-faint">{stats.rules} Not investment advice.</p>
+          <p className="col-span-2 text-faint">
+            {stats.rules} PF = profit factor (gains ÷ losses, above 1 makes money); DD = worst fall from a peak. &quot;Likely&quot; range = 95%
+            Wilson interval; &quot;Proven&quot; only when even its low end beats break-even over 30+ trades. Not investment advice.
+          </p>
         </div>
       )}
     </Panel>
+  );
+}
+
+/** Compounded equity after each past trade; red when it ends below where it started. */
+function EquitySparkline({ points }: { points: [string, number][] }) {
+  if (!points || points.length < 2) return null;
+  const vals = [0, ...points.map((p) => p[1])];
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const span = hi - lo || 1;
+  const w = 160, h = 28;
+  const xy = vals.map((v, i) => `${((i / (vals.length - 1)) * w).toFixed(1)},${(h - ((v - lo) / span) * h).toFixed(1)}`).join(" ");
+  const zero = h - ((0 - lo) / span) * h;
+  const up = vals[vals.length - 1] >= 0;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="mt-1 h-7 w-full" preserveAspectRatio="none" role="img" aria-label="Equity curve of past trades">
+      <line x1="0" x2={w} y1={zero} y2={zero} className="stroke-line" strokeDasharray="2 2" strokeWidth="1" />
+      <polyline points={xy} fill="none" className={up ? "stroke-bull" : "stroke-bear"} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+    </svg>
   );
 }

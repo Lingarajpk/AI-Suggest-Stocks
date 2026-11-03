@@ -1,27 +1,43 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { Info } from "lucide-react";
 import type { Freshness, Signal, SignalLabel } from "@/lib/types";
 
+/** Card: white (light) / raised (dark) surface with a quiet title row. */
 export function Panel({ title, action, children, className = "" }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-xl border border-line bg-panel ${className}`}>
+    <section className={`rounded-2xl border border-line bg-panel shadow-[0_1px_2px_rgba(16,24,40,0.04)] ${className}`}>
       {title && (
-        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <h2 className="text-sm font-semibold tracking-wide text-ink">{title}</h2>
+        <header className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-1">
+          <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
           {action}
         </header>
       )}
-      <div className="p-4">{children}</div>
+      <div className="px-5 pt-3 pb-5">{children}</div>
     </section>
   );
 }
 
+/** "How this works" text kept out of the way until asked for. */
+export function HowItWorks({ children, label = "How this works" }: { children: ReactNode; label?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-3 text-xs">
+      <button onClick={() => setOpen((o) => !o)} className="inline-flex items-center gap-1 text-faint hover:text-accent" aria-expanded={open}>
+        <Info className="size-3.5" /> {open ? "Hide details" : label}
+      </button>
+      {open && <div className="mt-1.5 leading-relaxed text-muted">{children}</div>}
+    </div>
+  );
+}
+
 const SIGNAL_STYLE: Record<SignalLabel, string> = {
-  "STRONG BUY": "bg-bull/20 text-bull ring-bull/40",
-  BUY: "bg-bull/10 text-bull ring-bull/25",
-  WATCH: "bg-accent/10 text-accent ring-accent/25",
-  HOLD: "bg-muted/10 text-muted ring-muted/25",
-  SELL: "bg-bear/10 text-bear ring-bear/25",
-  "STRONG SELL": "bg-bear/20 text-bear ring-bear/40",
+  "Strong Bullish": "bg-bull/20 text-bull ring-bull/40",
+  Bullish: "bg-bull/10 text-bull ring-bull/25",
+  Neutral: "bg-muted/10 text-muted ring-muted/25",
+  Bearish: "bg-bear/10 text-bear ring-bear/25",
+  "Strong Bearish": "bg-bear/20 text-bear ring-bear/40",
 };
 
 export function SignalBadge({ signal }: { signal: Signal | null | undefined }) {
@@ -59,22 +75,21 @@ export function FreshnessBadge({ freshness }: { freshness: Freshness | null | un
   );
 }
 
-/** Confirmation score 0-100; 50 is neutral. Signal strength, not accuracy. */
 export function ScoreBar({ score }: { score: number | null | undefined }) {
   if (score == null) return <span className="text-faint">—</span>;
-  const d = score - 50;
-  const pct = Math.min(50, Math.abs(d));
+  const pct = Math.min(100, Math.abs(score)) / 2;
   return (
-    <div className="flex items-center gap-2" title="Confirmation score out of 100 (signal strength, not accuracy)">
+    <div className="flex items-center gap-2">
       <div className="relative h-1.5 w-20 rounded-full bg-line">
         <div className="absolute top-0 left-1/2 h-full w-px bg-faint" />
         <div
-          className={`absolute top-0 h-full rounded-full ${d >= 0 ? "bg-bull" : "bg-bear"}`}
-          style={d >= 0 ? { left: "50%", width: `${pct}%` } : { right: "50%", width: `${pct}%` }}
+          className={`absolute top-0 h-full rounded-full ${score >= 0 ? "bg-bull" : "bg-bear"}`}
+          style={score >= 0 ? { left: "50%", width: `${pct}%` } : { right: "50%", width: `${pct}%` }}
         />
       </div>
-      <span className={`tabular w-12 text-right text-xs ${d > 5 ? "text-bull" : d < -5 ? "text-bear" : "text-muted"}`}>
-        {score.toFixed(0)}/100
+      <span className={`tabular w-10 text-right text-xs ${score > 0 ? "text-bull" : score < 0 ? "text-bear" : "text-muted"}`}>
+        {score > 0 ? "+" : ""}
+        {score.toFixed(0)}
       </span>
     </div>
   );
@@ -86,6 +101,39 @@ export function SkeletonRows({ rows = 6 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, i) => (
         <div key={i} className="h-8 animate-pulse rounded bg-panel-2" />
       ))}
+    </div>
+  );
+}
+
+const EVIDENCE: Record<string, { label: string; cls: string }> = {
+  proven: { label: "Proven", cls: "bg-bull/10 text-bull ring-bull/30" },
+  promising: { label: "Promising", cls: "bg-accent/10 text-accent ring-accent/30" },
+  weak: { label: "Weak", cls: "bg-bear/10 text-bear ring-bear/30" },
+  insufficient: { label: "Too few trades", cls: "bg-muted/10 text-muted ring-line" },
+};
+
+/** How far a backtest can be trusted: Wilson lower bound of the win rate vs break-even, and sample size. */
+export function EvidenceBadge({ evidence }: { evidence?: { grade: string; text: string } | null }) {
+  if (!evidence) return null;
+  const e = EVIDENCE[evidence.grade] ?? EVIDENCE.insufficient;
+  return (
+    <span title={evidence.text} className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${e.cls}`}>
+      {e.label}
+    </span>
+  );
+}
+
+/** Data problems found in the candles (missing bars, broken prices, unadjusted splits). */
+export function DataQualityNote({ quality }: { quality?: { ok: boolean; issues: { level: string; text: string }[] } | null }) {
+  if (!quality || !quality.issues.length) return null;
+  return (
+    <div className={`rounded-xl px-3 py-2 text-xs ${quality.ok ? "bg-warn/10 text-warn" : "bg-bear/10 text-bear"}`}>
+      <p className="font-semibold">{quality.ok ? "Data warning" : "Data problem: no call until it clears"}</p>
+      <ul className="mt-0.5 list-disc pl-4">
+        {quality.issues.map((i) => (
+          <li key={i.text}>{i.text}</li>
+        ))}
+      </ul>
     </div>
   );
 }

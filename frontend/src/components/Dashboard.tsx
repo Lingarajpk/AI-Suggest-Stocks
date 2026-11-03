@@ -12,14 +12,15 @@ import { AppHeader } from "./AppHeader";
 import { Disclaimer } from "./Disclaimer";
 import { IndexStrip, SectorStrength, StatTiles } from "./MarketOverview";
 import { LiveMovers } from "./LiveMovers";
+import { ActivePatterns } from "./PatternsPanel";
+import { MarketNews } from "./NewsPanel";
 import { ScannerTable } from "./ScannerTable";
 import { SignalCard } from "./SignalCard";
-import { RegimeBanner } from "./RegimeBanner";
 import { StatusNotices } from "./StatusNotices";
 import { TodayOutlook } from "./TodayOutlook";
 import { Panel, SkeletonRows } from "./ui";
 
-const TIMEFRAMES: Timeframe[] = ["1d", "1h", "15m"];
+const TIMEFRAMES: Timeframe[] = ["1w", "1d", "1h", "30m", "15m", "5m"];
 
 export function Dashboard() {
   const [timeframe, setTimeframe] = useState<Timeframe>("1d");
@@ -31,8 +32,8 @@ export function Dashboard() {
   const latest = useMemo(
     () =>
       (scan.data?.rows ?? [])
-        .filter((r) => r.analysis?.signal.actionable)
-        .sort((a, b) => Math.abs(b.analysis!.signal.score! - 50) - Math.abs(a.analysis!.signal.score! - 50))
+        .filter((r) => r.analysis?.signal.status === "ok" && r.analysis.signal.signal !== "Neutral")
+        .sort((a, b) => Math.abs(b.analysis!.signal.score!) - Math.abs(a.analysis!.signal.score!))
         .slice(0, 6),
     [scan.data],
   );
@@ -46,8 +47,6 @@ export function Dashboard() {
         <StatusNotices health={health.data} healthError={health.error} streamError={stream.error} />
 
         <IndexStrip quotes={stream.quotes} />
-
-        <RegimeBanner />
 
         <LiveMovers />
 
@@ -112,6 +111,8 @@ export function Dashboard() {
           </Panel>
           <div className="space-y-5">
             <SectorStrength scan={scan.data} />
+            <ActivePatterns rows={scan.data?.rows ?? []} timeframe={timeframe} />
+            <MarketNews />
             <Panel title="Watchlist" action={<span className="text-xs text-faint">stored in this browser</span>}>
               {watch.list.length ? (
                 <ul className="space-y-1.5 text-sm">

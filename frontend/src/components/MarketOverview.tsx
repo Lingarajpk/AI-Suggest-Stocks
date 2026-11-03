@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { motion } from "framer-motion";
 import { changeColor, fmtPct, fmtPrice, fmtSigned } from "@/lib/format";
 import type { Quote, ScanResult } from "@/lib/types";
@@ -18,10 +19,12 @@ export function IndexStrip({ quotes }: { quotes: Record<string, Quote> }) {
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: i * 0.05 }}
-            className="rounded-xl border border-line bg-panel px-4 py-3"
+            className="rounded-2xl border border-line bg-panel px-4 py-3"
           >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium tracking-wider text-muted">{name}</span>
+              <Link href={`/stock/${name.replace(/\s+/g, "")}?tf=1m`} className="text-xs font-medium tracking-wider text-muted hover:text-accent">
+                {name} →
+              </Link>
               <FreshnessBadge freshness={q?.freshness ?? "unavailable"} />
             </div>
             {q ? (
@@ -45,15 +48,15 @@ export function StatTiles({ scan }: { scan?: ScanResult }) {
   const c = scan?.counts ?? {};
   const tiles = [
     { label: "Scanned", value: scan?.scanned, cls: "text-ink" },
-    { label: "Buy / Strong buy", value: scan ? (c["STRONG BUY"] ?? 0) + (c["BUY"] ?? 0) : undefined, cls: "text-bull" },
-    { label: "Watch / Hold", value: scan ? (c["WATCH"] ?? 0) + (c["HOLD"] ?? 0) : undefined, cls: "text-muted" },
-    { label: "Sell / Strong sell", value: scan ? (c["STRONG SELL"] ?? 0) + (c["SELL"] ?? 0) : undefined, cls: "text-bear" },
+    { label: "Bullish", value: scan ? (c["Strong Bullish"] ?? 0) + (c["Bullish"] ?? 0) : undefined, cls: "text-bull" },
+    { label: "Neutral", value: c["Neutral"], cls: "text-muted" },
+    { label: "Bearish", value: scan ? (c["Strong Bearish"] ?? 0) + (c["Bearish"] ?? 0) : undefined, cls: "text-bear" },
     { label: "No trade", value: c["no_trade"], cls: "text-warn", hint: "Weak evidence, stale or insufficient data" },
   ];
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
       {tiles.map((t) => (
-        <div key={t.label} className="rounded-xl border border-line bg-panel px-4 py-3" title={t.hint}>
+        <div key={t.label} className="rounded-2xl border border-line bg-panel px-4 py-3" title={t.hint}>
           <p className="text-xs text-muted">{t.label}</p>
           <p className={`tabular mt-1 text-2xl font-semibold ${t.cls}`}>{t.value ?? "—"}</p>
         </div>
@@ -64,7 +67,7 @@ export function StatTiles({ scan }: { scan?: ScanResult }) {
 
 export function SectorStrength({ scan }: { scan?: ScanResult }) {
   return (
-    <Panel title="Sector strength" action={<span className="text-xs text-muted">avg confirmation score</span>}>
+    <Panel title="Sector strength" action={<span className="text-xs text-muted">avg technical score</span>}>
       {!scan?.sector_strength.length ? (
         <p className="text-sm text-faint">No data yet</p>
       ) : (
@@ -74,17 +77,18 @@ export function SectorStrength({ scan }: { scan?: ScanResult }) {
               <span className="truncate">
                 {s.sector} <span className="text-xs text-faint">({s.count})</span>
               </span>
-              <span className={`tabular text-xs ${s.avg_score > 55 ? "text-bull" : s.avg_score < 45 ? "text-bear" : "text-muted"}`}>
-                {s.avg_score.toFixed(0)}/100
+              <span className={`tabular text-xs ${s.avg_score > 0 ? "text-bull" : s.avg_score < 0 ? "text-bear" : "text-muted"}`}>
+                {s.avg_score > 0 ? "+" : ""}
+                {s.avg_score.toFixed(0)}
               </span>
               <div className="relative col-span-2 h-1.5 rounded-full bg-line">
                 <div className="absolute top-0 left-1/2 h-full w-px bg-faint" />
                 <div
-                  className={`absolute top-0 h-full rounded-full ${s.avg_score >= 50 ? "bg-bull/80" : "bg-bear/80"}`}
+                  className={`absolute top-0 h-full rounded-full ${s.avg_score >= 0 ? "bg-bull/80" : "bg-bear/80"}`}
                   style={
-                    s.avg_score >= 50
-                      ? { left: "50%", width: `${Math.min(50, s.avg_score - 50)}%` }
-                      : { right: "50%", width: `${Math.min(50, 50 - s.avg_score)}%` }
+                    s.avg_score >= 0
+                      ? { left: "50%", width: `${Math.min(100, s.avg_score) / 2}%` }
+                      : { right: "50%", width: `${Math.min(100, -s.avg_score) / 2}%` }
                   }
                 />
               </div>
