@@ -1,6 +1,8 @@
 export type Timeframe = "1m" | "15m" | "1h" | "1d";
 export type Freshness = "polled" | "stale" | "market_closed" | "unavailable" | "demo";
-export type SignalLabel = "Strong Bullish" | "Bullish" | "Neutral" | "Bearish" | "Strong Bearish";
+export type SignalLabel = "STRONG BUY" | "BUY" | "WATCH" | "HOLD" | "SELL" | "STRONG SELL";
+export const BUY_LABELS: SignalLabel[] = ["STRONG BUY", "BUY"];
+export const SELL_LABELS: SignalLabel[] = ["STRONG SELL", "SELL"];
 
 export interface Instrument {
   symbol: string;
@@ -43,15 +45,31 @@ export interface Scenario {
   entry_high: number;
   target: number;
   stop_loss: number;
+  target2?: number;
   risk_reward: number;
   target_capped_by: string | null;
   basis: string;
 }
 
+export interface Factor {
+  key: "regime" | "trend" | "momentum" | "volume" | "breakout" | "news";
+  name: string;
+  points: number;
+  max: number;
+  detail: string;
+  available: boolean;
+}
+
 export interface Signal {
   status: "ok" | "no_trade";
   signal: SignalLabel | null;
+  /** Confirmation score 0-100: signal strength, not accuracy. */
   score: number | null;
+  actionable?: boolean;
+  stock_strength?: number | null;
+  factors?: Factor[];
+  regime?: { label: string; vix: number | null; high_vix: boolean };
+  model_probability?: number | null;
   no_trade_reasons: string[];
   evidence: Evidence[];
   risks: string[];
@@ -175,10 +193,21 @@ export interface SignalHistory {
   period_end: string;
   notes: string;
   markers?: SignalMarker[];
-  trades?: { buy: TradeStats; sell: TradeStats; rules: string };
+  trades?: { buy: TradeStats; sell: TradeStats; rules: string; shorts_simulated?: boolean };
   open_trade?: OpenTrade | null;
   latest_exit?: ClosedTrade | null;
+  /** Signal on the latest candle that was not taken because the live signal is NO TRADE. */
+  skipped_entry?: { side: "buy" | "sell"; time: string; reasons: string[] } | null;
   exits?: ClosedTrade[];
+  /** BUY/SELL setups rejected by a NO TRADE gate (shown faded on the chart). */
+  blocked_markers?: BlockedMarker[];
+}
+
+export interface BlockedMarker {
+  time: string;
+  side: "buy" | "sell";
+  score: number;
+  reasons: string[];
 }
 
 export interface TradeStats {
@@ -195,6 +224,8 @@ interface TradeBase {
   entry_price: number;
   stop: number;
   target: number;
+  target2?: number;
+  half_booked?: boolean;
   bars_held: number;
   pnl_pct: number;
 }
@@ -202,7 +233,7 @@ interface TradeBase {
 export interface ClosedTrade extends TradeBase {
   exit_time: string;
   exit_price: number;
-  reason: "stop" | "target" | "reversal" | "opposite";
+  reason: "stop" | "breakeven" | "target" | "reversal" | "opposite" | "signal" | "eod";
   reason_text: string;
 }
 
@@ -210,6 +241,8 @@ export interface OpenTrade extends TradeBase {
   last_close: number;
   status: "holding" | "weakening";
   warnings: string[];
+  /** Stop has been moved to the entry price (trade was 1 ATR in profit). */
+  breakeven: boolean;
 }
 
 export interface TrackRecord extends SideStats {
@@ -223,11 +256,27 @@ export interface TodayItem {
   last_close: number | null;
   daily_signal: SignalLabel;
   daily_score: number;
+  intraday_signal: SignalLabel | null;
   intraday_score: number | null;
   combined_score: number;
+  factors: Factor[];
+  no_trade_reasons: string[];
   scenario: Scenario | null;
   risks: string[];
   track_record: TrackRecord;
+  trades: BacktestMetrics;
+}
+
+export interface Regime {
+  status: "ok" | "unavailable";
+  regime?: "BULLISH" | "BEARISH" | "NEUTRAL";
+  score_b?: number;
+  nifty_close?: number;
+  nifty_ema50?: number;
+  nifty_ema200?: number;
+  vix?: number | null;
+  high_vix?: boolean;
+  as_of?: string;
 }
 
 export interface TodayResult {
@@ -235,9 +284,60 @@ export interface TodayResult {
   source: "upstox" | "demo";
   session: "open" | "closed" | "pre_open";
   considered: number;
+  regime: Regime;
   upside: TodayItem[];
   downside: TodayItem[];
+  blocked: TodayItem[];
   method: string;
+}
+
+export interface BacktestMetrics {
+  count: number;
+  wins: number;
+  win_rate: number | null;
+  avg_pnl_pct: number | null;
+  avg_win_pct: number | null;
+  avg_loss_pct: number | null;
+  profit_factor: number | null;
+  expectancy_pct: number | null;
+  total_pnl_pct: number | null;
+  max_drawdown_pct: number | null;
+  avg_bars: number | null;
+}
+
+export interface BacktestFold {
+  fold: number;
+  train_window: [string, string];
+  test_window: [string, string];
+  chosen_params: { buy: number; rvol_strong: number; adx_min: number };
+  train_expectancy_pct: number | null;
+  test: BacktestMetrics;
+}
+
+export interface BacktestResult {
+  strategy: string;
+  timeframe: Timeframe;
+  generated_at: string;
+  source: string;
+  universe: string[];
+  period: [string, string] | null;
+  cost_round_trip_pct: number;
+  walk_forward: {
+    folds: BacktestFold[];
+    out_of_sample: BacktestMetrics;
+    out_of_sample_by_side: { buy: BacktestMetrics; sell: BacktestMetrics };
+    default_params_same_period: BacktestMetrics;
+    in_sample_default_full_period: BacktestMetrics;
+  };
+  per_symbol: Record<string, BacktestMetrics>;
+  equity_curve: { time: string; equity_pct: number }[];
+  caveats: string[];
+}
+
+export interface BacktestResponse {
+  timeframe: Timeframe;
+  job: { status: "running" | "done" | "error"; message?: string; started_at?: string } | null;
+  result: BacktestResult | null;
 }
 
 export interface Alert {
@@ -267,4 +367,31 @@ export interface Movers {
   losers: MoverRow[];
   fast: MoverRow[];
   fast_window_minutes: number;
+}
+
+export interface MarketRow {
+  symbol: string;
+  name: string;
+  price: number;
+  change: number | null;
+  change_pct: number | null;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  prev_close: number | null;
+  volume: number;
+  value_cr: number;
+  freshness: Freshness;
+}
+
+export interface MarketSnapshot {
+  generated_at: string;
+  session: "open" | "closed" | "pre_open";
+  source: "upstox" | "demo";
+  listed: number;
+  quoted: number;
+  advancing: number;
+  declining: number;
+  unchanged: number;
+  rows: MarketRow[];
 }

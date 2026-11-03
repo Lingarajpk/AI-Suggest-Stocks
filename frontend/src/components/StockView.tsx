@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ArrowLeft, BrainCircuit, Newspaper, ShieldAlert, Star } from "lucide-react";
+import { ArrowLeft, BrainCircuit, Newspaper, Star } from "lucide-react";
 import { TIMEFRAME_LABEL, useHealth, useStock } from "@/lib/api";
 import { changeColor, fmtCompact, fmtNum, fmtPct, fmtPrice, fmtSigned, fmtTime } from "@/lib/format";
 import type { Timeframe } from "@/lib/types";
@@ -10,13 +10,14 @@ import { buildLiveBar } from "@/lib/liveBar";
 import { useQuoteStream } from "@/lib/useQuoteStream";
 import { useWatchlist } from "@/lib/watchlist";
 import { AiExplanation } from "./AiExplanation";
+import { ConfluenceCard } from "./ConfluenceCard";
 import { AppHeader } from "./AppHeader";
 import { TrackRecordPanel } from "./TrackRecord";
 import { TradeStatus } from "./TradeStatus";
 import { Disclaimer } from "./Disclaimer";
 import { CHART_LEGEND, PriceChart } from "./PriceChart";
 import { StatusNotices } from "./StatusNotices";
-import { FreshnessBadge, Panel, ScoreBar, SignalBadge, SkeletonRows } from "./ui";
+import { FreshnessBadge, Panel, SignalBadge } from "./ui";
 
 const TIMEFRAMES: Timeframe[] = ["1d", "1h", "15m", "1m"];
 
@@ -43,6 +44,7 @@ export function StockView({ symbol, initialTimeframe = "1d" }: { symbol: string;
   const [timeframe, setTimeframe] = useState<Timeframe>(initialTimeframe);
   const [showBands, setShowBands] = useState(false);
   const [showMarkers, setShowMarkers] = useState(true);
+  const [showBlocked, setShowBlocked] = useState(true);
   const health = useHealth();
   const stream = useQuoteStream();
   const { data, error, isLoading } = useStock(symbol, timeframe);
@@ -136,6 +138,10 @@ export function StockView({ symbol, initialTimeframe = "1d" }: { symbol: string;
                   <input type="checkbox" checked={showMarkers} onChange={(e) => setShowMarkers(e.target.checked)} className="accent-accent" />
                   Buy/sell signals
                 </label>
+                <label className="flex items-center gap-1.5 text-xs text-muted" title="Show BUY/SELL setups that a NO TRADE rule blocked">
+                  <input type="checkbox" checked={showBlocked} onChange={(e) => setShowBlocked(e.target.checked)} className="accent-accent" />
+                  Blocked signals
+                </label>
                 <label className="flex items-center gap-1.5 text-xs text-muted">
                   <input type="checkbox" checked={showBands} onChange={(e) => setShowBands(e.target.checked)} className="accent-accent" />
                   Bollinger bands
@@ -157,6 +163,8 @@ export function StockView({ symbol, initialTimeframe = "1d" }: { symbol: string;
                   showBands={showBands}
                   markers={data.history?.markers ?? []}
                   exits={data.history?.exits ?? []}
+                  blocked={data.history?.blocked_markers ?? []}
+                  showBlocked={showBlocked}
                   showMarkers={showMarkers}
                   scenario={sig?.scenario ?? null}
                   liveBar={liveBar}
@@ -173,6 +181,17 @@ export function StockView({ symbol, initialTimeframe = "1d" }: { symbol: string;
                     {sig?.bars} completed candles · last {fmtTime(sig?.last_candle_time, true)} IST
                   </span>
                 </div>
+                {(() => {
+                  const lastBlocked = data.history?.blocked_markers?.at(-1);
+                  return (
+                    lastBlocked && (
+                      <p className="mt-2 rounded-md border border-line bg-panel-2/50 px-3 py-2 text-xs text-muted">
+                        Latest blocked {lastBlocked.side.toUpperCase()} setup ({fmtTime(lastBlocked.time, true)}, score {lastBlocked.score.toFixed(0)}/100):{" "}
+                        <span className="text-warn">{lastBlocked.reasons.join("; ")}</span>
+                      </p>
+                    )
+                  );
+                })()}
               </>
             ) : (
               !error && <p className="py-20 text-center text-sm text-faint">No candle data available.</p>
@@ -180,90 +199,11 @@ export function StockView({ symbol, initialTimeframe = "1d" }: { symbol: string;
           </Panel>
 
           <div className="space-y-5">
+            {sig && <ConfluenceCard sig={sig} timeframe={data?.timeframe ?? timeframe} />}
+
             {data?.history && <TradeStatus history={data.history} quote={quote} timeframe={data.timeframe} />}
 
-            <Panel title="Why this signal?" action={sig && <ScoreBar score={sig.score} />}>
-              {!sig ? (
-                <SkeletonRows rows={5} />
-              ) : (
-                <div className="space-y-3 text-sm">
-                  {sig.no_trade_reasons.length > 0 && (
-                    <div className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-xs text-warn">
-                      <p className="mb-1 font-semibold">NO TRADE</p>
-                      <ul className="space-y-0.5">
-                        {sig.no_trade_reasons.map((r) => (
-                          <li key={r}>• {r}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  <table className="w-full text-xs">
-                    <tbody>
-                      {sig.evidence.map((e) => (
-                        <tr key={e.factor} className="border-b border-line/60 align-top">
-                          <td className="py-1.5 pr-2 text-muted">
-                            {e.factor}
-                            {e.weight > 0 && <span className="text-faint"> · w{e.weight}</span>}
-                          </td>
-                          <td className="py-1.5 text-right">{e.detail}</td>
-                          <td className={`tabular py-1.5 pl-2 text-right ${e.score > 0 ? "text-bull" : e.score < 0 ? "text-bear" : "text-faint"}`}>
-                            {e.weight > 0 ? (e.score > 0 ? "+" : "") + e.score.toFixed(2) : ""}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <p className="text-[11px] text-faint">
-                    Weighted indicator score in [−100, +100] ({sig.method}). Thresholds: ±20 bullish/bearish, ±50 strong. Not a probability.
-                  </p>
-                </div>
-              )}
-            </Panel>
-
             {data?.history && <TrackRecordPanel history={data.history} timeframe={timeframe} />}
-
-            <Panel title="Scenario levels">
-              {sig?.scenario ? (
-                <dl className="grid grid-cols-2 gap-y-1.5 text-sm">
-                  <dt className="text-muted">Direction</dt>
-                  <dd className={`text-right font-medium ${sig.scenario.direction === "long" ? "text-bull" : "text-bear"}`}>{sig.scenario.direction}</dd>
-                  <dt className="text-muted">Entry zone</dt>
-                  <dd className="tabular text-right">
-                    {fmtPrice(sig.scenario.entry_low)}–{fmtPrice(sig.scenario.entry_high)}
-                  </dd>
-                  <dt className="text-muted">Target</dt>
-                  <dd className="tabular text-right text-bull">
-                    {fmtPrice(sig.scenario.target)}
-                    {sig.scenario.target_capped_by && <span className="text-xs text-faint"> ({sig.scenario.target_capped_by})</span>}
-                  </dd>
-                  <dt className="text-muted">Stop-loss</dt>
-                  <dd className="tabular text-right text-bear">{fmtPrice(sig.scenario.stop_loss)}</dd>
-                  <dt className="text-muted">Risk / reward</dt>
-                  <dd className="tabular text-right">1 : {sig.scenario.risk_reward.toFixed(2)}</dd>
-                  <dd className="col-span-2 mt-1 text-[11px] text-faint">{sig.scenario.basis}</dd>
-                </dl>
-              ) : (
-                <p className="text-sm text-faint">No scenario: the signal did not pass evidence and data-quality checks.</p>
-              )}
-              <dl className="mt-3 grid grid-cols-2 gap-y-1 border-t border-line pt-3 text-xs">
-                <dt className="text-muted">Support (swing)</dt>
-                <dd className="tabular text-right">{fmtPrice(sig?.levels.support)}</dd>
-                <dt className="text-muted">Resistance (swing)</dt>
-                <dd className="tabular text-right">{fmtPrice(sig?.levels.resistance)}</dd>
-              </dl>
-            </Panel>
-
-            <Panel title={<span className="inline-flex items-center gap-2"><ShieldAlert className="size-4 text-warn" /> Risk factors</span>}>
-              {sig?.risks.length ? (
-                <ul className="space-y-1 text-sm text-muted">
-                  {sig.risks.map((r) => (
-                    <li key={r}>• {r}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-faint">No indicator-based risk flags. Market, event and liquidity risk always apply.</p>
-              )}
-            </Panel>
           </div>
         </div>
 

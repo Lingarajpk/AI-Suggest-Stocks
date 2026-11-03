@@ -42,6 +42,9 @@ class DemoProvider(MarketDataProvider):
             for s in symbols
         ], []
 
+    async def all_equities(self) -> list[Instrument]:
+        return (await self.resolve_equities(list(SECTORS)))[0]
+
     async def resolve_indices(self) -> tuple[list[Instrument], list[str]]:
         return [
             Instrument(
@@ -119,10 +122,11 @@ class DemoProvider(MarketDataProvider):
             )
         return out
 
-    async def candles(self, instrument: Instrument, timeframe: Timeframe, include_partial: bool = False) -> list[Candle]:
+    async def candles(self, instrument: Instrument, timeframe: Timeframe, include_partial: bool = False,
+                      lookback_days: int | None = None) -> list[Candle]:
         now = now_ist()
         bars = self._visible_15m(instrument)
-        cutoff = now - timedelta(days=TIMEFRAMES[timeframe].lookback_days)
+        cutoff = now - timedelta(days=lookback_days or TIMEFRAMES[timeframe].lookback_days)
         bars = [c for c in bars if c.time >= cutoff]
         if timeframe == "1m":
             out = [m for c in bars for m in _split_minutes(c, _seed(instrument.symbol)) if m.time <= now]

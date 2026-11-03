@@ -32,8 +32,16 @@ export function TradeStatus({ history, quote, timeframe }: { history: SignalHist
   const ex = history.latest_exit;
   const stats = history.trades;
 
+  const skipped = history.skipped_entry;
   let body: React.ReactNode;
-  if (ot) {
+  if (skipped) {
+    body = (
+      <Message tone="muted" icon={<AlertTriangle className="size-4" />} title={`${skipped.side === "buy" ? "▲ BUY" : "▼ SELL"} signal skipped — NO TRADE`}>
+        <p>{fmtTime(skipped.time, true)}: {skipped.reasons.join("; ")}.</p>
+        <p className="text-faint">Not shown as an active trade because it fails the trade checks.</p>
+      </Message>
+    );
+  } else if (ot) {
     const long = ot.side === "buy";
     const d = long ? 1 : -1;
     const live = quote && (quote.freshness === "polled" || quote.freshness === "demo") ? quote.last_price : null;
@@ -50,13 +58,28 @@ export function TradeStatus({ history, quote, timeframe }: { history: SignalHist
           {pnl >= 0 ? "+" : ""}
           {pnl.toFixed(2)}%
         </span>{" "}
-        · Target ₹{fmtPrice(ot.target)} · Stop ₹{fmtPrice(ot.stop)}
+        · T1 ₹{fmtPrice(ot.target)}
+        {ot.target2 != null && <> · T2 ₹{fmtPrice(ot.target2)}</>} · Stop ₹{fmtPrice(ot.stop)}
+        {ot.breakeven && <span className="text-bull"> (moved to entry)</span>}
+      </p>
+    );
+    const beNote = ot.breakeven && (
+      <p className="text-bull">
+        🛡 Target 1 reached: half booked and stop moved to your entry price — the rest can no longer turn into a loss (except on a price gap).
       </p>
     );
 
     if (stopHit) {
       body = (
-        <Message tone="bear" icon={<AlertTriangle className="size-4" />} title={`Stop-loss reached — ${long ? "sell your BUY" : "buy back your SELL"}`}>
+        <Message
+          tone={ot.breakeven ? "warn" : "bear"}
+          icon={<AlertTriangle className="size-4" />}
+          title={
+            ot.breakeven
+              ? `Back at entry — ${long ? "sell your BUY" : "buy back your SELL"} at break-even`
+              : `Stop-loss reached — ${long ? "sell your BUY" : "buy back your SELL"}`
+          }
+        >
           <p>{header}</p>
           {levels}
           <p className="text-faint">Live price check; the chart confirms when the candle closes.</p>
@@ -69,17 +92,33 @@ export function TradeStatus({ history, quote, timeframe }: { history: SignalHist
           {levels}
         </Message>
       );
-    } else if (ot.status === "weakening") {
+    } else if (ot.status === "weakening" && pnl > 0) {
       body = (
         <Message
           tone="warn"
           icon={long ? <ArrowDownRight className="size-4" /> : <ArrowUpRight className="size-4" />}
-          title={long ? "Going down after BUY — consider selling your buy" : "Going up after SELL — consider buying back your sell"}
+          title={long ? "Going down after BUY — consider booking your profit" : "Going up after SELL — consider booking your profit"}
         >
           <p>{header}</p>
           {levels}
           <p>Why: {ot.warnings.join(", ")}.</p>
-          <p className="text-faint">Full EXIT is marked when price closes through EMA20 with MACD flipped, or the stop/target is hit.</p>
+          {beNote}
+          <p className="text-faint">The trade exits if the confirmation score falls back to HOLD (below 45), or at the stop / target 2.</p>
+        </Message>
+      );
+    } else if (ot.status === "weakening") {
+      body = (
+        <Message
+          tone="bear"
+          icon={long ? <ArrowDownRight className="size-4" /> : <ArrowUpRight className="size-4" />}
+          title={long ? `Going down after BUY — still in loss, holding to stop ₹${fmtPrice(ot.stop)}` : `Going up after SELL — still in loss, holding to stop ₹${fmtPrice(ot.stop)}`}
+        >
+          <p>{header}</p>
+          {levels}
+          <p>Why: {ot.warnings.join(", ")}.</p>
+          <p className="text-faint">
+            Small dips right after entry no longer trigger an EXIT at a loss: the trade waits for profit, its target, or its stop-loss.
+          </p>
         </Message>
       );
     } else {
@@ -91,6 +130,7 @@ export function TradeStatus({ history, quote, timeframe }: { history: SignalHist
         >
           <p>{header}</p>
           {levels}
+          {beNote}
         </Message>
       );
     }

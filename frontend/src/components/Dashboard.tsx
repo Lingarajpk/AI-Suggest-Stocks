@@ -14,6 +14,7 @@ import { IndexStrip, SectorStrength, StatTiles } from "./MarketOverview";
 import { LiveMovers } from "./LiveMovers";
 import { ScannerTable } from "./ScannerTable";
 import { SignalCard } from "./SignalCard";
+import { RegimeBanner } from "./RegimeBanner";
 import { StatusNotices } from "./StatusNotices";
 import { TodayOutlook } from "./TodayOutlook";
 import { Panel, SkeletonRows } from "./ui";
@@ -30,8 +31,8 @@ export function Dashboard() {
   const latest = useMemo(
     () =>
       (scan.data?.rows ?? [])
-        .filter((r) => r.analysis?.signal.status === "ok" && r.analysis.signal.signal !== "Neutral")
-        .sort((a, b) => Math.abs(b.analysis!.signal.score!) - Math.abs(a.analysis!.signal.score!))
+        .filter((r) => r.analysis?.signal.actionable)
+        .sort((a, b) => Math.abs(b.analysis!.signal.score! - 50) - Math.abs(a.analysis!.signal.score! - 50))
         .slice(0, 6),
     [scan.data],
   );
@@ -45,6 +46,8 @@ export function Dashboard() {
         <StatusNotices health={health.data} healthError={health.error} streamError={stream.error} />
 
         <IndexStrip quotes={stream.quotes} />
+
+        <RegimeBanner />
 
         <LiveMovers />
 

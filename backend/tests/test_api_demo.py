@@ -38,7 +38,7 @@ def test_scanner_and_detail(client):
     assert all(r["quote"]["source"] == "demo" for r in scan["rows"])
 
     detail = client.get("/api/stocks/RELIANCE?timeframe=15m").json()
-    assert detail["candles"] and detail["signal"]["method"] == "rule_based_technical_v1"
+    assert detail["candles"] and detail["signal"]["method"] == "confluence_v1"
     assert detail["model_outlook"]["status"] == "not_available"
     assert client.get("/api/stocks/NOTREAL").status_code == 404
 
@@ -79,3 +79,27 @@ def test_one_minute_chart_and_forming_candle(client):
     assert "forming_candle" in d
     if d["forming_candle"]:
         assert d["forming_candle"]["time"] > d["candles"][-1]["time"]
+
+
+def test_market_snapshot_and_any_stock_chart(client):
+    m = client.get("/api/market").json()
+    assert m["quoted"] == len(m["rows"]) >= 10
+    assert m["advancing"] + m["declining"] + m["unchanged"] <= m["quoted"]
+    assert {"symbol", "price", "change_pct", "value_cr"} <= set(m["rows"][0])
+
+
+def test_confluence_endpoints(client):
+    reg = client.get("/api/regime").json()
+    assert reg["status"] == "ok" and reg["regime"] in ("BULLISH", "BEARISH", "NEUTRAL")
+    d = client.get("/api/stocks/TCS?timeframe=1d").json()
+    sig = d["signal"]
+    assert sig["method"] == "confluence_v1" and 0 <= sig["score"] <= 100
+    assert [f["key"] for f in sig["factors"]] == ["regime", "trend", "momentum", "volume", "breakout", "news"]
+    assert sig["factors"][-1]["available"] is False and sig["factors"][-1]["points"] == 5
+    if sig["actionable"]:
+        assert not sig["no_trade_reasons"]
+    t = client.get("/api/today").json()
+    assert {"upside", "downside", "blocked", "regime"} <= set(t)
+    assert all(i["daily_signal"] in ("BUY", "STRONG BUY") for i in t["upside"])
+    assert client.get("/api/backtest?timeframe=1d").json()["timeframe"] == "1d"
+    assert isinstance(client.get("/api/predictions").json()["predictions"], list)

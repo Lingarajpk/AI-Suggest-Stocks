@@ -156,17 +156,16 @@ class UpstoxProvider(MarketDataProvider):
         )
         self.master = InstrumentMaster(settings.upstox_instruments_url, settings.data_dir / "instruments", http)
 
-    async def _get(self, path: str, params: dict | None = None) -> dict:
+    async def _get(self, path: str, params: dict | None = None, auth_required: bool = True) -> dict:
         token = self._tokens.get()
-        if not token:
+        if not token and auth_required:
             raise NotAuthenticated()
         await self._limiter.acquire()
+        headers = {"Accept": "application/json"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         try:
-            resp = await self._http.get(
-                f"{self._settings.upstox_base_url}{path}",
-                params=params,
-                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-            )
+            resp = await self._http.get(f"{self._settings.upstox_base_url}{path}", params=params, headers=headers)
         except httpx.HTTPError as exc:
             raise ProviderError("provider_unreachable", f"Upstox request failed: {exc.__class__.__name__}") from exc
         if resp.status_code == 401:
@@ -188,6 +187,29 @@ class UpstoxProvider(MarketDataProvider):
         return body.get("data") or {}
 
     # ---- instruments -------------------------------------------------
+    async def resolve_vix(self) -> Instrument | None:
+        await self.master.ensure_loaded()
+        r = self.master.find_index("INDIA VIX")
+        if r is None:
+            return None
+        return Instrument(symbol="INDIA VIX", name=r.get("name") or "India VIX", exchange="NSE",
+                          segment=r["segment"], instrument_key=r["instrument_key"], kind="index")
+
+    async def all_equities(self) -> list[Instrument]:
+        await self.master.ensure_loaded()
+        return [
+            Instrument(
+                symbol=r["trading_symbol"],
+                name=r.get("name") or r["trading_symbol"],
+                exchange=r.get("exchange") or "NSE",
+                segment=r["segment"],
+                instrument_key=r["instrument_key"],
+                isin=r.get("isin"),
+                sector=SECTORS.get(r["trading_symbol"]),
+            )
+            for r in self.master.all_equities()
+        ]
+
     async def resolve_equities(self, symbols: list[str]) -> tuple[list[Instrument], list[str]]:
         await self.master.ensure_loaded()
         resolved, missing = [], []
@@ -246,27 +268,30 @@ class UpstoxProvider(MarketDataProvider):
         return out
 
     # ---- candles -----------------------------------------------------
-    async def candles(self, instrument: Instrument, timeframe: Timeframe, include_partial: bool = False) -> list[Candle]:
+    async def candles(self, instrument: Instrument, timeframe: Timeframe, include_partial: bool = False,
+                      lookback_days: int | None = None) -> list[Candle]:
         """History (cached for the day) merged with today's intraday candles (cached briefly)."""
         spec = TIMEFRAMES[timeframe]
         now = now_ist()
         unit, interval, max_span = UPSTOX_INTERVALS[timeframe]
         key = urlquote(instrument.instrument_key, safe="")
 
-        hist_key = f"candles:upstox:hist:{instrument.instrument_key}:{timeframe}:{now.date()}"
+        lookback = lookback_days or spec.lookback_days
+        hist_key = f"candles:upstox:hist:{instrument.instrument_key}:{timeframe}:{lookback}:{now.date()}"
         cached = await self._cache.get(hist_key)
         if cached is not None:
             history = [Candle.model_validate(c) for c in cached]
         else:
             end = now.date()
-            start = end - timedelta(days=spec.lookback_days)
+            start = end - timedelta(days=lookback)
             requests = []
             chunk_end = end
             while chunk_end >= start:
                 chunk_start = max(start, chunk_end - timedelta(days=max_span - 1))
                 requests.append(f"/v3/historical-candle/{key}/{unit}/{interval}/{chunk_end}/{chunk_start}")
                 chunk_end = chunk_start - timedelta(days=1)
-            history = merge_candles(*[parse_candles((await self._get(p)).get("candles", [])) for p in requests])
+            # Historical candles are public on Upstox; the token is sent when available but not required.
+            history = merge_candles(*[parse_candles((await self._get(p, auth_required=False)).get("candles", [])) for p in requests])
             await self._cache.set(hist_key, [c.model_dump(mode="json") for c in history], 6 * 3600)
 
         today: list[Candle] = []
@@ -277,7 +302,7 @@ class UpstoxProvider(MarketDataProvider):
             if cached is not None:
                 today = [Candle.model_validate(c) for c in cached]
             else:
-                data = await self._get(f"/v3/historical-candle/intraday/{key}/{unit}/{interval}")
+                data = await self._get(f"/v3/historical-candle/intraday/{key}/{unit}/{interval}", auth_required=False)
                 today = parse_candles(data.get("candles", []))
                 ttl = spec.cache_seconds if is_session_open(now) else 900
                 await self._cache.set(intra_key, [c.model_dump(mode="json") for c in today], ttl)

@@ -1,5 +1,5 @@
 import useSWR from "swr";
-import type { Health, ScanResult, StockDetail, Timeframe, TodayResult } from "./types";
+import type { BacktestResponse, Health, MarketSnapshot, Regime, ScanResult, StockDetail, Timeframe, TodayResult } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -66,4 +66,18 @@ export function edgeVerdict(winRate: number | null, baseRate: number | null, cou
   if (edge >= 5) return { label: `Beat random by ${edge.toFixed(0)} pts`, tone: "bull" as const };
   if (edge <= -5) return { label: `Worse than random by ${(-edge).toFixed(0)} pts`, tone: "bear" as const };
   return { label: "No clear edge vs random", tone: "warn" as const };
+}
+
+export function useMarket() {
+  return useSWR<MarketSnapshot, ApiError>("/api/market", fetcher, { refreshInterval: 30_000, keepPreviousData: true });
+}
+
+export function useRegime() {
+  return useSWR<Regime, ApiError>("/api/regime", fetcher, { refreshInterval: 300_000 });
+}
+
+export function useBacktest(timeframe: Timeframe) {
+  return useSWR<BacktestResponse, ApiError>(`/api/backtest?timeframe=${timeframe}`, fetcher, {
+    refreshInterval: (d) => (d?.job?.status === "running" ? 3000 : 0),
+  });
 }

@@ -199,3 +199,21 @@ def test_open_trade_reports_weakening():
         assert ot["side"] == "buy" and ot["status"] in ("holding", "weakening")
         if ot["status"] == "weakening":
             assert ot["warnings"]
+
+
+def test_reversal_in_loss_does_not_exit():
+    from app.analysis.history import simulate_trades
+
+    # BUY, then an immediate dip that is a "reversal" but stays above the stop: the trade must stay open.
+    closes = [100.0] * 80 + [100 + i * 0.6 for i in range(1, 12)] + [106.2, 105.4, 105.0, 104.8]
+    df = make_df(closes)
+    ind = ta.compute(df, intraday=False)
+    buy = pd.Series(False, index=df.index)
+    entry = 90
+    buy.iloc[entry] = True
+    no_sell = pd.Series(False, index=df.index)
+    trades, ot = simulate_trades(df, ind, buy, no_sell)
+    loss_reversals = [t for t in trades if t["reason"] in ("reversal", "opposite") and t["pnl_pct"] <= 0]
+    assert loss_reversals == []
+    old_trades, _ = simulate_trades(df, ind, buy, no_sell, profit_only_reversal=False, breakeven_at_atr=None)
+    assert len(old_trades) >= len(trades)

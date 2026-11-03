@@ -15,7 +15,7 @@ import {
   type ISeriesApi,
   type UTCTimestamp,
 } from "lightweight-charts";
-import type { CandleData, ClosedTrade, Point, Scenario, SignalMarker } from "@/lib/types";
+import type { BlockedMarker, CandleData, ClosedTrade, Point, Scenario, SignalMarker } from "@/lib/types";
 
 const IST_OFFSET = 5.5 * 3600;
 // Lightweight Charts renders timestamps as UTC; shift so the axis reads in IST.
@@ -33,13 +33,15 @@ interface Props {
   showBands: boolean;
   markers: SignalMarker[];
   exits: ClosedTrade[];
+  blocked: BlockedMarker[];
   showMarkers: boolean;
+  showBlocked: boolean;
   scenario: Scenario | null;
   /** Still-forming candle, redrawn on every live quote. */
   liveBar: CandleData | null;
 }
 
-export function PriceChart({ candles, series, oscillators, support, resistance, intraday, showBands, markers, exits, showMarkers, scenario, liveBar }: Props) {
+export function PriceChart({ candles, series, oscillators, support, resistance, intraday, showBands, markers, exits, blocked, showMarkers, showBlocked, scenario, liveBar }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const s = useRef<Record<string, ISeriesApi<"Candlestick" | "Histogram" | "Line">>>({});
@@ -149,8 +151,20 @@ export function PriceChart({ candles, series, oscillators, support, resistance, 
       color: C.ema50,
       text: `${x.side === "buy" ? "EXIT" : "COVER"} ${x.pnl_pct > 0 ? "+" : ""}${x.pnl_pct.toFixed(1)}%`,
     }));
-    markerApi.current?.setMarkers(showMarkers ? [...entryMarks, ...exitMarks].sort((a, b) => a.time - b.time) : []);
-  }, [candles, series, oscillators, support, resistance, intraday, showBands, markers, exits, showMarkers, scenario]);
+    // Setups the NO TRADE gates rejected: small grey circles, so "why no BUY here?" is visible.
+    const blockedMarks = showBlocked
+      ? blocked.map((b) => ({
+          time: t(b.time),
+          position: b.side === "buy" ? ("belowBar" as const) : ("aboveBar" as const),
+          shape: "circle" as const,
+          color: C.muted,
+          text: b.side === "buy" ? "BUY ✕" : "SELL ✕",
+        }))
+      : [];
+    markerApi.current?.setMarkers(
+      [...(showMarkers ? [...entryMarks, ...exitMarks] : []), ...blockedMarks].sort((a, b) => a.time - b.time),
+    );
+  }, [candles, series, oscillators, support, resistance, intraday, showBands, markers, exits, blocked, showMarkers, showBlocked, scenario]);
 
   // Runs after the data effect above, so the live candle sits on top of the latest setData.
   useEffect(() => {
@@ -172,5 +186,6 @@ export const CHART_LEGEND = [
   { label: "Bollinger 20,2", color: C.bb },
   { label: "▲ BUY / ▼ SELL signal points", color: C.bull },
   { label: "EXIT (sell the buy) / COVER (buy back the sell)", color: C.ema50 },
+  { label: "BUY ✕ / SELL ✕ = setup blocked by a NO TRADE rule", color: C.muted },
   { label: "Buy/Sell zone · Target · Stop (current setup)", color: C.ema20 },
 ];

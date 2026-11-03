@@ -2,10 +2,12 @@
 
 import asyncio
 import contextlib
+import json
 import logging
 import secrets
 import time
 from contextlib import asynccontextmanager
+from typing import Literal
 from urllib.parse import urlencode
 
 import httpx
@@ -15,6 +17,8 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.ai.nvidia import NvidiaExplainer
 from app.alerts import AlertEngine, TelegramNotifier
+from app.backtest_runner import result_path, run_backtest
+from app.predictions import PredictionLog, signal_entry
 from app.cache import create_cache
 from app.config import get_settings
 from app.market_session import is_session_open, now_ist, session_state
@@ -115,6 +119,9 @@ async def lifespan(app: FastAPI):
     engine.listeners.append(app.state.hub.broadcast_alert)
     if settings.telegram_bot_token.get_secret_value() and settings.telegram_chat_id:
         engine.telegram = TelegramNotifier(settings.telegram_bot_token.get_secret_value(), settings.telegram_chat_id, http)
+    app.state.predictions = PredictionLog(settings.data_dir / "predictions" / "signals.jsonl")
+    engine.predictions = app.state.predictions
+    app.state.backtest_jobs = {}
     app.state.alerts = engine
     engine.start()
     yield
@@ -247,6 +254,12 @@ async def alerts(request: Request, limit: int = Query(50, ge=1, le=200)):
     return {"alerts": request.app.state.alerts.recent(limit), "session": session_state()}
 
 
+@app.get("/api/market")
+async def market(request: Request):
+    """Every listed NSE equity with live price and day change, plus market breadth."""
+    return await svc(request).market_snapshot()
+
+
 @app.post("/api/alerts/test")
 async def test_alert(request: Request):
     return await request.app.state.alerts.send_test()
@@ -273,9 +286,59 @@ async def movers(request: Request):
     }
 
 
+@app.get("/api/regime")
+async def regime(request: Request):
+    """NIFTY 50 / India VIX market regime used by the confirmation engine."""
+    return await svc(request).regime_summary()
+
+
+@app.get("/api/backtest")
+async def backtest_result(request: Request, timeframe: Literal["1d", "15m", "1h"] = Query("1d")):
+    path = result_path(settings, timeframe)
+    job = request.app.state.backtest_jobs.get(timeframe)
+    body = {"timeframe": timeframe, "job": job, "result": None}
+    if path.exists():
+        body["result"] = json.loads(path.read_text())
+    return body
+
+
+@app.post("/api/backtest/run")
+async def backtest_run(request: Request, timeframe: Literal["1d", "15m", "1h"] = Query("1d")):
+    jobs = request.app.state.backtest_jobs
+    if (jobs.get(timeframe) or {}).get("status") == "running":
+        return jobs[timeframe]
+    job = {"status": "running", "started_at": now_ist().isoformat(), "message": "Starting"}
+    jobs[timeframe] = job
+
+    async def go():
+        try:
+            await run_backtest(svc(request), timeframe, progress=lambda m: job.update(message=m))
+            job.update(status="done", finished_at=now_ist().isoformat())
+        except Exception as exc:  # report, don't crash the server
+            log.exception("backtest failed")
+            job.update(status="error", message=str(exc))
+
+    asyncio.create_task(go())
+    return job
+
+
+@app.get("/api/predictions")
+async def predictions(request: Request, limit: int = Query(100, ge=1, le=1000)):
+    """Append-only log of actionable signals as they were issued (never rewritten)."""
+    return {"predictions": request.app.state.predictions.recent(limit)}
+
+
 @app.get("/api/today")
 async def today(request: Request):
     result = await svc(request).today()
+    for side in ("upside", "downside"):
+        for item in result[side]:
+            sig = {"method": "confluence_v1", "signal": item["daily_signal"], "score": item["daily_score"],
+                   "factors": item["factors"], "scenario": item["scenario"], "last_candle_time": None, "regime": result["regime"]}
+            request.app.state.predictions.record(
+                f"{item['instrument']['symbol']}:1d:{now_ist().date()}:{item['daily_signal']}",
+                signal_entry(item["instrument"]["symbol"], "1d", sig),
+            )
     result["session"] = session_state()
     return result
 

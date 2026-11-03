@@ -14,12 +14,15 @@ import httpx
 log = logging.getLogger(__name__)
 
 KEEP_SEGMENTS = {"NSE_EQ", "BSE_EQ", "NSE_INDEX", "BSE_INDEX"}
+# Main-board share series: EQ (normal) and BE (trade-for-trade). Excludes bonds, G-secs and SME series.
+MARKET_SERIES = ("EQ", "BE")
 
 # Candidate names to look up in the master file for each dashboard index.
 INDEX_CANDIDATES = {
     "NIFTY 50": ("NSE_INDEX", ("NIFTY 50", "NIFTY")),
     "BANK NIFTY": ("NSE_INDEX", ("NIFTY BANK", "BANKNIFTY", "BANK NIFTY")),
     "SENSEX": ("BSE_INDEX", ("SENSEX", "S&P BSE SENSEX", "BSE SENSEX")),
+    "INDIA VIX": ("NSE_INDEX", ("INDIA VIX",)),
 }
 
 
@@ -62,11 +65,16 @@ class InstrumentMaster:
 
     def find_equity(self, symbol: str, segment: str = "NSE_EQ") -> dict | None:
         target = _norm(symbol)
-        for r in self._records:
-            if r.get("segment") == segment and _norm(r.get("trading_symbol")) == target:
-                if r.get("instrument_type") in (None, "EQ"):
-                    return r
-        return None
+        matches = [
+            r for r in self._records
+            if r.get("segment") == segment and _norm(r.get("trading_symbol")) == target
+            and r.get("instrument_type") in (None, *MARKET_SERIES)
+        ]
+        # Prefer the normal EQ series when a symbol exists in more than one.
+        return min(matches, key=lambda r: r.get("instrument_type") != "EQ", default=None)
+
+    def all_equities(self, segment: str = "NSE_EQ") -> list[dict]:
+        return [r for r in self._records if r.get("segment") == segment and r.get("instrument_type") in MARKET_SERIES]
 
     def find_index(self, label: str) -> dict | None:
         segment, candidates = INDEX_CANDIDATES[label]

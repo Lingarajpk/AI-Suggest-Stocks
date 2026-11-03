@@ -63,6 +63,14 @@ class MarketDataProvider(ABC):
     async def resolve_equities(self, symbols: list[str]) -> tuple[list[Instrument], list[str]]:
         """Return (resolved instruments, unresolved symbols)."""
 
+    async def resolve_vix(self) -> Instrument | None:
+        """India VIX, when the provider offers it."""
+        return None
+
+    async def all_equities(self) -> list[Instrument]:
+        """Every listed equity this provider can quote (for market-wide movers)."""
+        return []
+
     @abstractmethod
     async def resolve_indices(self) -> tuple[list[Instrument], list[str]]:
         """Return (resolved dashboard indices, unavailable index names)."""
@@ -72,7 +80,8 @@ class MarketDataProvider(ABC):
         """Quotes keyed by instrument_key. Missing keys mean no quote was returned."""
 
     @abstractmethod
-    async def candles(self, instrument: Instrument, timeframe: Timeframe, include_partial: bool = False) -> list[Candle]:
+    async def candles(self, instrument: Instrument, timeframe: Timeframe, include_partial: bool = False,
+                      lookback_days: int | None = None) -> list[Candle]:
         """Candles oldest first. The still-forming last candle is included only if include_partial."""
 
     async def close(self) -> None:

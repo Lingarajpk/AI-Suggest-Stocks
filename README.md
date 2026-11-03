@@ -55,6 +55,32 @@ Credentials never reach the browser: the frontend only calls `/api/*`, which Nex
 
 **Before going further, check** your account's current rate limits, data entitlements (especially index quotes) and Upstox's redistribution terms. The client throttles itself to 10 req/s and 250 req/min (configurable).
 
+## Strategy: Multi-Factor Confirmation Engine (`confluence_v1`)
+
+The primary signal is a 100-point confirmation score (signal strength, **not** accuracy):
+
+| Factor | Points | Inputs |
+|---|---|---|
+| Market regime | 20 | NIFTY 50 vs EMA 20/50/200, India VIX (as known at the previous close) |
+| Stock trend | 20 | price vs EMA 20/50/200, higher highs / higher lows |
+| Momentum | 20 | RSI 55/45, MACD vs signal, +DI/−DI; halved when ADX < 20 |
+| Volume | 15 | relative volume (RVOL) confirming the bar's direction |
+| Breakout / S&R | 15 | close beyond the prior 20-bar high/low (stronger with RVOL ≥ 1.5), VWAP intraday |
+| News | 10 | no licensed news feed → neutral 5/10, never invented |
+
+Labels: 85+ STRONG BUY · 70+ BUY · 55+ WATCH · 45+ HOLD · 30+ SELL · <30 STRONG SELL.
+A BUY/SELL is only actionable when every NO TRADE gate passes: regime clear and not against the trade,
+ADX ≥ 20, trend and momentum agree, enough liquidity, reward/risk ≥ 1:2 to the nearest validated swing
+level, fresh data. Code: `backend/app/analysis/confluence.py`, `live_signal.py`, `backtest.py`.
+
+**Backtest** (`python -m app.backtest_runner 1d|15m`, or the Backtest page): stop 1.5×ATR, half at 2R
+(stop to entry), rest at 3R / stop / score back to HOLD; intraday squared off at the close; no overnight
+shorts; costs 0.30% (delivery) / 0.13% (intraday) per round trip. Expanding-window walk-forward over 27
+threshold combinations, thresholds locked on past data before each unseen test period.
+The measured out-of-sample results are shown on the Backtest page — at the time of writing they were
+**negative** (daily −0.71%/trade, 15-min −0.13%/trade after costs). Actionable signals are logged
+append-only to `backend/data/predictions/signals.jsonl` (`/api/predictions`).
+
 ## Alerts
 
 The backend watches the market during trading hours (even with no browser open) and raises an alert when:
@@ -87,7 +113,7 @@ frontend/src/
 
 `GET /api/health` · `GET /api/auth/upstox/login` · `GET /api/instruments` · `GET /api/quotes` ·
 `GET /api/scanner?timeframe=1d|1h|15m` · `GET /api/stocks/{symbol}?timeframe=…` · `POST /api/stocks/{symbol}/explain` ·
-`GET /api/today` · `GET /api/movers` · `GET /api/alerts` · `POST /api/alerts/test` · `WS /ws/quotes` (quotes + alerts)
+`GET /api/today` · `GET /api/regime` · `GET /api/backtest` · `POST /api/backtest/run` · `GET /api/predictions` · `GET /api/market` · `GET /api/movers` · `GET /api/alerts` · `POST /api/alerts/test` · `WS /ws/quotes` (quotes + alerts)
 
 ## Known limitations
 

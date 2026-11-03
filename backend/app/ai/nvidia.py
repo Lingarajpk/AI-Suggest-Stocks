@@ -24,7 +24,9 @@ You receive one JSON object. Explain ONLY what is in it.
 
 Rules:
 - Never invent or estimate any number, price, level, indicator value, news, event, date or probability. Every number you write must appear in the JSON.
-- Do not forecast prices and do not tell the reader to buy, sell or hold. The signal is a rule-based technical score, not a prediction.
+- Do not forecast prices and do not tell the reader to buy, sell or hold. The signal comes from a rule-based Multi-Factor Confirmation Engine; its 0-100 score is signal strength, NOT accuracy or a probability of profit.
+- Explain the factor scores (market regime, trend, momentum, volume, breakout, news) and which factors drove the label. News sentiment is unavailable and counted as neutral; say so if relevant.
+- If "backtest" is present, state its measured result plainly, including when it is negative.
 - Use the precomputed "price_position" and "bar_unit" fields for comparisons and periods (e.g. "20-bar EMA" on hourly candles). Do not compare numbers yourself.
 - If signal.status is "no_trade", say the tool marks it NO TRADE and explain the listed reasons.
 - If a scenario exists, describe it as a volatility-based scenario, not a target that will be reached. If it is null, do not mention it.
@@ -34,7 +36,7 @@ Rules:
 
 # Grouped numbers (1,241.90 / 1,23,456) or plain ones; a trailing comma is never captured.
 NUMBER_RE = re.compile(r"(?<![\w.])-?(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?")
-BAR_UNIT = {"1d": "day", "1h": "hour", "15m": "15-minute bar"}
+BAR_UNIT = {"1d": "day", "1h": "hour", "15m": "15-minute bar", "1m": "1-minute bar"}
 
 
 def _numbers(text: str) -> list[float]:
@@ -101,6 +103,21 @@ def build_facts(detail: dict) -> dict:
         },
         "indicators": {k: r2(v) for k, v in snap.items() if v is not None},
         "price_position": position,
+        # Spec-format confirmation engine summary.
+        "symbol_summary": {
+            "market_regime": (sig.get("regime") or {}).get("label"),
+            "india_vix": (sig.get("regime") or {}).get("vix"),
+            **{f"{f['key']}_score": f"{f['points']:g}/{f['max']}" for f in sig.get("factors", [])},
+            "total_score": sig.get("score"),
+            "actionable": sig.get("actionable"),
+            "rsi": r2(snap.get("rsi14")),
+            "adx": r2(snap.get("adx14")),
+            "rvol": r2(snap.get("rel_volume")),
+            "above_ema20": position.get("ema20") == "above" if "ema20" in position else None,
+            "above_ema50": position.get("ema50") == "above" if "ema50" in position else None,
+            "above_ema200": position.get("ema200") == "above" if "ema200" in position else None,
+        },
+        "backtest": (detail.get("history") or {}).get("trades", {}).get("buy"),
     }
 
 

@@ -7,7 +7,7 @@ import { changeColor, fmtNum, fmtPct, fmtPrice } from "@/lib/format";
 import type { Quote, ScanRow, SignalLabel } from "@/lib/types";
 import { FreshnessBadge, ScoreBar, SignalBadge } from "./ui";
 
-const SIGNALS: (SignalLabel | "All")[] = ["All", "Strong Bullish", "Bullish", "Neutral", "Bearish", "Strong Bearish"];
+const SIGNALS: (SignalLabel | "All")[] = ["All", "STRONG BUY", "BUY", "WATCH", "HOLD", "SELL", "STRONG SELL"];
 
 export function ScannerTable({
   rows,
@@ -34,7 +34,7 @@ export function ScannerTable({
       .filter((r) => !q || r.instrument.symbol.includes(q) || r.instrument.name.toUpperCase().includes(q))
       .filter((r) => sector === "All" || (r.instrument.sector ?? "Other") === sector)
       .filter((r) => signal === "All" || r.analysis?.signal.signal === signal)
-      .filter((r) => !tradeableOnly || r.analysis?.signal.status === "ok")
+      .filter((r) => !tradeableOnly || r.analysis?.signal.actionable)
       .filter((r) => !watchOnly || watchlist.includes(r.instrument.symbol))
       .sort((a, b) => (b.analysis?.signal.score ?? -999) - (a.analysis?.signal.score ?? -999));
   }, [rows, query, sector, signal, tradeableOnly, watchOnly, watchlist]);
@@ -65,7 +65,7 @@ export function ScannerTable({
         </select>
         <label className="flex items-center gap-1.5 text-xs text-muted">
           <input type="checkbox" checked={tradeableOnly} onChange={(e) => setTradeableOnly(e.target.checked)} className="accent-accent" />
-          Hide no-trade
+          Actionable only
         </label>
         <label className="flex items-center gap-1.5 text-xs text-muted">
           <input type="checkbox" checked={watchOnly} onChange={(e) => setWatchOnly(e.target.checked)} className="accent-accent" />

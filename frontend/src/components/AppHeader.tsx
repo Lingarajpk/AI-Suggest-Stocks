@@ -34,6 +34,7 @@ export function AppHeader({
       <AlertToast alert={latestAlert} />
       <header className="sticky top-0 z-20 border-b border-line bg-bg/85 backdrop-blur">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-5">
           <Link href="/" className="flex items-center gap-2">
             <span className="grid size-8 place-items-center rounded-lg bg-accent/15 text-accent">
               <Activity className="size-4" />
@@ -43,6 +44,18 @@ export function AppHeader({
               Market Intelligence · NSE/BSE
             </span>
           </Link>
+            <nav className="flex items-center gap-1 text-xs">
+              <Link href="/" className="rounded-md px-2.5 py-1 text-muted hover:bg-panel-2 hover:text-ink">
+                Dashboard
+              </Link>
+              <Link href="/market" className="rounded-md px-2.5 py-1 text-muted hover:bg-panel-2 hover:text-ink">
+                All stocks
+              </Link>
+              <Link href="/backtest" className="rounded-md px-2.5 py-1 text-muted hover:bg-panel-2 hover:text-ink">
+                Backtest
+              </Link>
+            </nav>
+          </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {healthError ? (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-bear/10 px-3 py-1 text-bear ring-1 ring-bear/30">

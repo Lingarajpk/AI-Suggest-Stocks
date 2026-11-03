@@ -16,11 +16,12 @@ export function Panel({ title, action, children, className = "" }: { title?: Rea
 }
 
 const SIGNAL_STYLE: Record<SignalLabel, string> = {
-  "Strong Bullish": "bg-bull/20 text-bull ring-bull/40",
-  Bullish: "bg-bull/10 text-bull ring-bull/25",
-  Neutral: "bg-muted/10 text-muted ring-muted/25",
-  Bearish: "bg-bear/10 text-bear ring-bear/25",
-  "Strong Bearish": "bg-bear/20 text-bear ring-bear/40",
+  "STRONG BUY": "bg-bull/20 text-bull ring-bull/40",
+  BUY: "bg-bull/10 text-bull ring-bull/25",
+  WATCH: "bg-accent/10 text-accent ring-accent/25",
+  HOLD: "bg-muted/10 text-muted ring-muted/25",
+  SELL: "bg-bear/10 text-bear ring-bear/25",
+  "STRONG SELL": "bg-bear/20 text-bear ring-bear/40",
 };
 
 export function SignalBadge({ signal }: { signal: Signal | null | undefined }) {
@@ -58,21 +59,22 @@ export function FreshnessBadge({ freshness }: { freshness: Freshness | null | un
   );
 }
 
+/** Confirmation score 0-100; 50 is neutral. Signal strength, not accuracy. */
 export function ScoreBar({ score }: { score: number | null | undefined }) {
   if (score == null) return <span className="text-faint">—</span>;
-  const pct = Math.min(100, Math.abs(score)) / 2;
+  const d = score - 50;
+  const pct = Math.min(50, Math.abs(d));
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2" title="Confirmation score out of 100 (signal strength, not accuracy)">
       <div className="relative h-1.5 w-20 rounded-full bg-line">
         <div className="absolute top-0 left-1/2 h-full w-px bg-faint" />
         <div
-          className={`absolute top-0 h-full rounded-full ${score >= 0 ? "bg-bull" : "bg-bear"}`}
-          style={score >= 0 ? { left: "50%", width: `${pct}%` } : { right: "50%", width: `${pct}%` }}
+          className={`absolute top-0 h-full rounded-full ${d >= 0 ? "bg-bull" : "bg-bear"}`}
+          style={d >= 0 ? { left: "50%", width: `${pct}%` } : { right: "50%", width: `${pct}%` }}
         />
       </div>
-      <span className={`tabular w-10 text-right text-xs ${score > 0 ? "text-bull" : score < 0 ? "text-bear" : "text-muted"}`}>
-        {score > 0 ? "+" : ""}
-        {score.toFixed(0)}
+      <span className={`tabular w-12 text-right text-xs ${d > 5 ? "text-bull" : d < -5 ? "text-bear" : "text-muted"}`}>
+        {score.toFixed(0)}/100
       </span>
     </div>
   );

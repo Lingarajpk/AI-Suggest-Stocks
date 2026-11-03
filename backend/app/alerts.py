@@ -22,6 +22,7 @@ from app.config import Settings
 from app.market_session import is_session_open, now_ist
 from app.models import Quote
 from app.providers.base import ProviderError
+from app.predictions import PredictionLog, signal_entry
 from app.service import MarketService
 
 log = logging.getLogger(__name__)
@@ -59,6 +60,7 @@ class AlertEngine:
         self.alerts: deque[dict] = deque(maxlen=200)
         self.listeners: list[Listener] = []
         self.telegram: TelegramNotifier | None = None
+        self.predictions: PredictionLog | None = None
         self._ids = itertools.count(1)
         self._fired: dict[str, datetime] = {}
         self._prices: dict[str, deque[tuple[datetime, float]]] = {}
@@ -156,6 +158,8 @@ class AlertEngine:
                 continue
             sym = row["instrument"]["symbol"]
             side = m["side"]
+            if self.predictions and sig.get("actionable"):
+                self.predictions.record(f"{sym}:{tf}:{m['time']}", signal_entry(sym, tf, sig))
             stats = hist.get(side) or {}
             base_up = hist.get("base_rate_up_pct")
             base = base_up if side == "buy" or base_up is None else round(100 - base_up, 1)
