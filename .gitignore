@@ -14,3 +14,6 @@ frontend/node_modules/
 frontend/.next/
 frontend/.env*.local
 frontend/.env
+
+# local notes with credentials
+repos link.txt
